@@ -8,7 +8,11 @@ Rota Fiscal turns weekly availability and subject priorities into a day-by-day s
 
 Download and extract the repository. Open [Rota_Fiscal.html](./Rota_Fiscal.html) in Chrome with JavaScript enabled. The application is a single HTML file with embedded CSS and JavaScript. No server, account, package installation or internet connection is required.
 
-For a fresh demonstration, use a new browser profile. Keep the optional material links empty and use fictional records.
+### Demonstrate with fictional records
+
+For a demonstration, open the local file URL with `?demo=1` at the end, for example `file:///path/to/Rota_Fiscal.html?demo=1`. Use the actual path on your computer. Open that address directly in a fresh profile before sharing your screen. The ordinary page may display an existing plan.
+
+The **Demonstração** button on the ordinary page also opens this temporary mode in a new tab. The demo skips browser storage, disables backup import and export, and omits material links. Reloading the page starts over. Use invented subjects and notes. The planner cannot tell whether the text you enter is private.
 
 1. Choose **Criar meu plano** to create the default four-week plan. In **Agenda**, inspect the daily allocation of study blocks.
 2. Open **Hoje** and choose **Registrar bloco**. Enter a fictional topic, 20 questions attempted, 1 excluded, 16 correct, 2 correct with uncertainty and 45 minutes. Choose **Salvar registro**.
@@ -33,7 +37,11 @@ From the extracted directory, run the following command with Node.js. It uses on
 node check.cjs
 ```
 
-The 13 backup checks cover imported records and review history. The scheduling checks exercise the application's own scheduling and scoring functions. They cover 15 combinations of plan length and block limit, leap dates, score validation, review dates and the exam cutoff. Use the walkthrough above to verify the browser interface separately.
+The checks cover 13 backup cases, six material link cases and 15 combinations of plan length and block limit, plus leap dates, scoring, reviews and the exam cutoff. A simulated browser profile verifies that a demo skips the saved plan and leaves it untouched. Use the walkthrough above to verify the browser interface separately. Refresh the demo after the last step and confirm that the setup form returns.
+
+### Browser smoke test
+
+Run `node browser-check.cjs` with Node.js 22 and Google Chrome installed. If needed, set `CHROME_BIN` to the browser executable. The check opens a temporary copy in a fresh headless profile, submits a fictional study record through the form, verifies both scores and the three follow-ups, and checks that browser storage stays empty. The profile and copy are discarded. The planner itself needs only the HTML file.
 
 ### Backup integrity
 
@@ -41,7 +49,11 @@ The planner checks records when you enter them and when you restore a backup. Ev
 
 ## Data and scope
 
-The pilot keeps one active cycle in the current browser profile. Generating a replacement cycle can overwrite the current plan. Export a backup before switching cycles. Browser storage can be lost if the file is moved or local data is cleared. Exported JSON contains readable study records and should stay outside source control.
+In personal mode the pilot keeps one active cycle in the current browser profile. Generating a replacement cycle can overwrite the current plan. Export a backup before switching cycles. Browser storage can be lost if the file is moved or local data is cleared. Exported JSON contains readable study records and should stay outside source control.
+
+Optional material links in personal mode open external websites only when selected. Leave them blank to work offline. Use public HTTPS addresses without account names or passwords in the URL. Avoid private links and access tokens.
+
+If an older plan contains incompatible links, the planner opens a temporary copy with those links removed. **Exportar cópia** downloads the cleaned copy. Automatic saving stays off until you choose **Substituir original…** and confirm the replacement. Importing an older backup also requires confirmation when links need removal. The source file stays unchanged. The planner still rejects invalid study records.
 
 This repository contains the standalone pilot. It excludes the hosted application, accounts, synchronized records, private calendars and paid study materials. Development and test preparation included AI assistance. No AI model runs in the application.
 
