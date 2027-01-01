@@ -1,0 +1,26 @@
+# The app exports plain-text backups. Keep them and all study records local.
+[Rr]ota-[Ff]iscal*.json
+backup*.json
+backups/
+private/
+data/
+*.zip
+*.csv
+*.pdf
+*.sqlite*
+*.db
+*.log
+
+# Local environment and editors
+.env
+.env.*
+*.pem
+*.key
+*.token
+credentials*.json
+secrets*.json
+node_modules/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
