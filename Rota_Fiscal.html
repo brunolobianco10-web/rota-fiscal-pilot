@@ -18,19 +18,30 @@ main{padding-top:28px}.welcome{background:var(--ink);color:#fff;padding:32px 34p
 .cols,.three,.week{display:grid;gap:12px;grid-template-columns:1fr 1fr}.three{grid-template-columns:repeat(3,1fr)}.week{grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}.week label{margin:6px 0}.week input{padding:10px 5px}.subject{display:grid;grid-template-columns:1.4fr 86px 1.5fr 42px;gap:10px;align-items:end;margin-top:12px}.subject label{margin:0}.subject button{height:46px}.inputs>h3{margin-top:22px}.check{display:flex;align-items:center}.check input{width:auto;accent-color:var(--green);height:17px;width:17px}
 dialog{padding:22px;border:none;border-radius:19px;width:min(94vw,630px);max-height:89vh;color:var(--ink);box-shadow:0 20px 80px #142c4233}dialog::backdrop{background:#0d283965}dialog .split h2{flex:1}dialog .split button{flex:none}form .row{margin-top:16px}.red{color:#a32724}.flat{max-width:920px;margin:auto}.day{padding:15px 0;border-bottom:1px solid var(--line)}.day>div{flex:1;min-width:185px}.day .row{gap:8px}summary{font-weight:630;color:var(--green);cursor:pointer;padding:8px 0}details{margin-top:12px}footer{padding:27px 0 34px;font-size:.86rem;color:#516b77}
 #message{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:var(--ink);padding:13px 21px;color:white;border-radius:12px;z-index:4;max-width:95vw}
+.subject.demo{grid-template-columns:minmax(0,1fr) 86px 42px}
 [hidden]{display:none!important}input[type=date]{min-height:41px}
 @media(max-width:960px){.nav{padding:13px 0}.grid{grid-template-columns:1fr}.nav nav{width:100%;order:3;justify-content:space-between;gap:3px}.welcome svg{opacity:.55}}
 @media(max-width:630px){.wrap{width:calc(100% - 24px)}.welcome{padding:21px}.welcome h1{max-width:100%}.welcome svg{opacity:.23}.panel,dialog{padding:16px}.nav nav{display:grid;grid-template-columns:repeat(3,1fr)}nav button{font-size:.86rem;padding:8px 5px}.cols,.three{grid-template-columns:1fr;gap:0}.week{grid-template-columns:repeat(4,1fr)}.subject{grid-template-columns:1fr 87px}.subject label:nth-child(3){grid-column:1}.task h3{font-size:1.05rem}main{padding-top:16px}.brand span{display:none}.row,.split{gap:8px}.numbers{grid-template-columns:1fr 1fr}.tools{gap:5px}.tools button{padding:8px}.num{font-size:1.4rem}}
 </style></head>
-<body><header><div class="wrap nav"><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#006653"/><path d="M9 27L18 9H32L23 27H9Z" fill="#c6f891"/><path d="M12 31L25 14H16" fill="none" stroke="#006653" stroke-width="3.5"/></svg>Rota Fiscal<span>PILOTO</span></div><nav id="nav"></nav><button data-a="backup">Backup</button></div></header>
+<body><header><div class="wrap nav"><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#006653"/><path d="M9 27L18 9H32L23 27H9Z" fill="#c6f891"/><path d="M12 31L25 14H16" fill="none" stroke="#006653" stroke-width="3.5"/></svg>Rota Fiscal<span>PILOTO</span></div><nav id="nav"></nav><div class="row" id="tools"></div></div></header>
 <p class="alert wrap top" id="warning" hidden></p><main class="wrap" id="main"></main>
 <footer class="wrap split"><span>Rota Fiscal | Planejador de Estudos · 0.9</span><span id="status"></span></footer>
 <dialog id="modal"></dialog><p id="message" role="status" hidden></p><input type="file" id="load" accept=".json,application/json" hidden>
 <noscript>Para usar o planejador, abra o HTML em um navegador com JavaScript habilitado.</noscript>
 <script>
 'use strict'
+// Decide before reading storage. A demonstration must never load the personal cycle.
+const demoMode=Boolean(globalThis.location && new URL(globalThis.location.href).searchParams.get('demo')==='1')
 const $=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s)),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),map=(a,f)=>a.map(f).join(''),sum=(a,f=x=>x)=>a.reduce((v,x,i)=>v+f(x,i),0),storeKey='rota-fiscal.offline.09'
-const iso=d=>d.toISOString().slice(0,10),base=s=>new Date(s+'T12:00:00Z'),add=(s,n)=>iso(new Date(+base(s)+864e5*n)),today=()=>iso(new Date(Date.now()-new Date().getTimezoneOffset()*60000)),diff=(a,b)=>Math.round((base(a)-base(b))/86400000),wd=s=>(base(s).getUTCDay()+6)%7,day=(s,l=false)=>base(s).toLocaleDateString('pt-BR',{day:'2-digit',month:l?'long':'2-digit',weekday:l?'long':'short',timeZone:'UTC'}),tm=n=>n>=60?Math.floor(n/60)+'h'+(n%60?String(n%60).padStart(2,'0'):''):n+' min',pct=(a,b)=>b?(100*a/b).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—',validUrl=u=>!u||(/^https:\/\/[^/\s]+/i.test(u)&&!!new URL(u).hostname)
+const iso=d=>d.toISOString().slice(0,10),base=s=>new Date(s+'T12:00:00Z'),add=(s,n)=>iso(new Date(+base(s)+864e5*n)),today=()=>iso(new Date(Date.now()-new Date().getTimezoneOffset()*60000)),diff=(a,b)=>Math.round((base(a)-base(b))/86400000),wd=s=>(base(s).getUTCDay()+6)%7,day=(s,l=false)=>base(s).toLocaleDateString('pt-BR',{day:'2-digit',month:l?'long':'2-digit',weekday:l?'long':'short',timeZone:'UTC'}),tm=n=>n>=60?Math.floor(n/60)+'h'+(n%60?String(n%60).padStart(2,'0'):''):n+' min',pct=(a,b)=>b?(100*a/b).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'—'
+function validUrl(u){
+ if(u==='')return true
+ if(demoMode||typeof u!=='string'||u.length>500||!/^https:\/\/[^/]/i.test(u)||/[\s\\]/.test(u))return false
+ try{
+  const url=new URL(u)
+  return Boolean(url.hostname&&!url.username&&!url.password)
+ }catch{return false}
+}
 const defaultSub=['Direito Tributário','Contabilidade','Português','Auditoria','Estatística','Direito Administrativo']
 const preset=()=>({name:'Meu ciclo fiscal',start:today(),end:add(today(),28),hours:[2,2,2,2,2,3,2],limit:60,goal:85,subs:defaultSub.map((name,i)=>({name,w:[3,3,2,2,1,1][i],url:''})),records:{},review:{}})
 function plan(p){
@@ -76,33 +87,72 @@ function safe(x){
 const stats=(arr,p)=>{let n=0,o=0,a=0,u=0,t=0,done=0;for(let b of arr){let v=p.records[b.id];if(v){n+=v.n;o+=v.o;a+=v.a;u+=v.u;t+=v.t;done+=+v.done}}return{n,o,v:n-o,a,u,t,done}}
 const due=(allB,p)=>allB.flatMap(b=>{let v=p.records[b.id];if(!v||!(v.fav||v.u||v.n-v.o>v.a))return [];return [1,7,14].map(n=>({n,b,v,id:b.id+'/'+n,date:add(b.date,n)})).filter(z=>z.date<p.end)}).sort((a,b)=>a.date.localeCompare(b.date))
 const recommended=(arr,p)=>p.subs.map((s,k)=>({...s,...stats(arr.filter(b=>b.k===k),p)})).map(x=>({...x,gap:x.v<10?0:x.w*Math.max(0,p.goal/100-(x.a-x.u)/x.v)})).filter(x=>x.gap>0).sort((a,b)=>b.gap-a.gap)
-let p=null,calendar=[],blocks=[],cursor=0,view='setup',ok=true,locked=false,pending=null,filter='open'
-try{let x=localStorage.getItem(storeKey);if(x){let j=JSON.parse(x);if(safe(j))p=j;else locked=true}}catch{ok=false;locked=true}
+// Only recovery can discard an incompatible link. New entries still need a valid URL.
+function restoreCandidate(x){
+ if(demoMode||!Array.isArray(x?.subs)||x.subs.length>24)return null
+ let removed=0
+ const subs=x.subs.map(s=>{
+  if(!txt(s?.url,500)||validUrl(s.url))return s
+  removed++
+  return {...s,url:''}
+ })
+ const copy={...x,subs}
+ return safe(copy)?{copy,removed}:null
+}
+let p=null,calendar=[],blocks=[],cursor=0,view='setup',ok=true,locked=false,pending=null,filter='open',recoveredLinks=0
+if(!demoMode)try{
+ const raw=localStorage.getItem(storeKey)
+ if(raw){
+  const restored=restoreCandidate(JSON.parse(raw))
+  if(restored){p=restored.copy;recoveredLinks=restored.removed}
+  else locked=true
+ }
+}catch{ok=false;locked=true}
 function indexFor(s){return Math.max(0,Math.min(calendar.length-1,diff(s,p.start)))}
 function loadPlan(x){p=x;calendar=plan(p);blocks=calendar.flatMap(d=>d.blocks);cursor=indexFor(today());view='now'}
 if(p)loadPlan(p)
 function status(){
+ if(demoMode){
+  $('#status').textContent='Demonstração · sem gravação'
+  $('#warning').hidden=false
+  $('#warning').textContent='Use apenas dados fictícios. Recarregar a página apaga esta demonstração.'
+  return
+ }
+ if(recoveredLinks){
+  $('#status').textContent='Cópia temporária · sem gravação automática'
+  $('#warning').hidden=false
+  $('#warning').innerHTML=(ok?'':'Falha ao salvar. ')+
+   'Cópia temporária sem os links incompatíveis ('+recoveredLinks+'). O ciclo original continua salvo. '+
+   btn('export','Exportar cópia')+btn('recover','Substituir original…')
+  return
+ }
  $('#warning').hidden=ok&&!locked
- $('#warning').textContent=locked?'Não foi possível recuperar o armazenamento anterior. Exporte uma cópia antes de fechar. Use outro perfil para manter dados separados.':'O navegador não salvou os dados. Exporte um backup antes de fechar esta página.'
+ $('#warning').textContent=locked?'Armazenamento indisponível ou ciclo inválido. A gravação automática está desativada.':'O navegador não salvou os dados. Exporte um backup antes de fechar esta página.'
  $('#status').textContent=ok&&!locked?'Uso individual · dados locais':'Dados apenas nesta sessão'
 }
-function save(){if(!locked)try{localStorage.setItem(storeKey,JSON.stringify(p));ok=true}catch{ok=false}status()}
+function save(confirmed=false){
+ if(!demoMode&&!locked&&(!recoveredLinks||confirmed))try{
+  localStorage.setItem(storeKey,JSON.stringify(p))
+  ok=true;recoveredLinks=0
+ }catch{ok=false}
+ status()
+}
 function msg(s){$('#message').textContent=s;$('#message').hidden=false;clearTimeout(msg.id);msg.id=setTimeout(()=>$('#message').hidden=true,3000)}
 const btn=(a,t,c='')=>`<button type="button" class="${c}" data-a="${a}">${t}</button>`
 const section=(s,c='')=>`<section class="panel ${c}">${s}</section>`,tag=t=>'<span class="tag">'+t+'</span>',meter=(x,m)=>'<div class="bars"><i style="width:'+Math.min(100,100*x/(m||1))+'%"></i></div>'
 const field=(key,t,v,attr='')=>`<label>${t}<input name="${key}" value="${esc(v)}" ${attr}></label>`,num=(key,t,v,max=999)=>field(key,t,v,'type="number" min="0" max="'+max+'" step="1" required')
 const alertMsg='<p class="red" role="alert" id="err"></p>'
 const hero=(s,t,v)=>`<div class="welcome"><svg viewBox="0 0 440 230" aria-hidden="true"><g fill="none" stroke="#73b6a2" stroke-width="1" opacity=".5">${map(Array.from({length:15},(_,i)=>i),i=>'<path d="M'+(120+i*18)+' 235L'+(251+i*18)+' 0H'+(290+i*18)+'L'+(162+i*18)+' 235Z"/>')}</g><path fill="#bafa91" d="M257 166L316 58H374L315 166Z"/><path fill="none" stroke="#0c2e38" stroke-width="13" d="M260 195L347 92H292"/></svg><small>${s}</small><h1>${t}</h1><p>${v}</p></div>`
-const link=b=>b.sub.url?`<a target="_blank" rel="noreferrer noopener" href="${esc(b.sub.url)}">Material</a>`:''
-const subject=s=>`<div class="subject">${field('nameS','Disciplina',s.name,'required maxlength="60"')}<label>Prioridade<select name="weight">${map([1,2,3],i=>'<option '+(i===s.w?'selected':'')+'>'+i+'</option>')}</select></label>${field('url','Material em HTTPS (opcional)',s.url,'type="url" maxlength="500" placeholder="https://…"')}<button type="button" aria-label="Retirar disciplina" data-a="remove">×</button></div>`
+const link=b=>!demoMode&&b.sub.url?`<a target="_blank" rel="noreferrer noopener" href="${esc(b.sub.url)}">Material</a>`:''
+const subject=s=>`<div class="subject${demoMode?' demo':''}">${field('nameS','Disciplina',s.name,'required maxlength="60"')}<label>Prioridade<select name="weight">${map([1,2,3],i=>'<option '+(i===s.w?'selected':'')+'>'+i+'</option>')}</select></label>${demoMode?'':field('url','Material em HTTPS (opcional)',s.url,'type="url" maxlength="500" placeholder="https://…"')}<button type="button" aria-label="Retirar disciplina" data-a="remove">×</button></div>`
 function setup(){
  const x=p||preset()
  return hero('PLANEJADOR DE ESTUDOS','Monte seu ciclo fiscal.','Escolha os dias, o tempo e as disciplinas. Você pode começar com o exemplo editável.')+
- `<form id="create" class="grid"><div class="stack">${section(`<h2>Rotina de estudo</h2>${field('name','Nome do ciclo',x.name,'required maxlength="60"')}<div class="cols">${field('start','Primeiro dia',x.start,'type="date" min="2000-01-01" max="2099-12-31" required')}${field('end','Data da prova',x.end,'type="date" min="2000-01-01" max="2099-12-31" required')}</div><h3>Horas disponíveis por dia</h3><div class="week">${map(['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'],(n,i)=>field('h'+i,n,x.hours[i],'type="number" min="0" max="12" step="0.5" required'))}</div><p class="muted">Use zero para folga e múltiplos de meia hora nos demais dias. O calendário termina na véspera da prova.</p><div class="cols"><label>Duração máxima do bloco<select name="limit">${map([45,60,90],i=>'<option value="'+i+'" '+(x.limit===i?'selected':'')+'>'+i+' min</option>')}</select></label>${num('goal','Meta de acerto seguro (%)',x.goal,100)}</div>`)}
+ `<form id="create" class="grid" autocomplete="off"><div class="stack">${section(`<h2>Rotina de estudo</h2>${field('name','Nome do ciclo',x.name,'required maxlength="60"')}<div class="cols">${field('start','Primeiro dia',x.start,'type="date" min="2000-01-01" max="2099-12-31" required')}${field('end','Data da prova',x.end,'type="date" min="2000-01-01" max="2099-12-31" required')}</div><h3>Horas disponíveis por dia</h3><div class="week">${map(['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'],(n,i)=>field('h'+i,n,x.hours[i],'type="number" min="0" max="12" step="0.5" required'))}</div><p class="muted">Use zero para folga e múltiplos de meia hora nos demais dias. O calendário termina na véspera da prova.</p><div class="cols"><label>Duração máxima do bloco<select name="limit">${map([45,60,90],i=>'<option value="'+i+'" '+(x.limit===i?'selected':'')+'>'+i+' min</option>')}</select></label>${num('goal','Meta de acerto seguro (%)',x.goal,100)}</div>`)}
  ${section(`<h2>Suas matérias</h2><p>Troque os exemplos pelos temas do seu edital. Prioridade 3 recebe, no longo prazo, cerca de três vezes os blocos de prioridade 1.</p><div id="subjects">${map(x.subs,subject)}</div><div class="row">${btn('add','+ Disciplina')}</div>`)}</div>
  <aside class="stack">${section(`<h2>Seu plano</h2><div id="preview"></div><p class="muted">Em cada bloco, leia antes de resolver e use a aula para investigar uma dúvida.</p><div class="bars"><i style="width:80%"></i><i style="width:10%"></i><i style="width:10%"></i></div><p>80% questões e correção<br>10% resumo · 10% aula</p><p class="muted">Tempos aproximados, arredondados ao minuto.</p>${alertMsg}<button class="main">${p?'Gerar novo ciclo':'Criar meu plano'}</button>`)}
- ${section(`<h3>Seus dados ficam aqui</h3><p class="muted">Use seu próprio perfil do navegador. Guarde backups ao encerrar o dia. Não há sincronização ou envio de resultados.</p>${btn('backup','Importar um plano','linky')}`)}
- ${p?'<p class="alert">Um novo ciclo substitui a agenda atual após confirmação. Para preservar o histórico, exporte a cópia antes.</p>':''}</aside></form>`
+ ${demoMode?section('<h3>Experimente sem salvar</h3><p>O ciclo pessoal fica separado. Links de materiais e backups estão desativados nesta aba.</p>'):section(`<h3>Seus dados ficam aqui</h3><p class="muted">Guarde backups ao encerrar o dia. Não inclua dados de terceiros, links privados ou credenciais.</p>${btn('backup','Importar um plano','linky')}`)}
+ ${p&&!demoMode?'<p class="alert">Um novo ciclo substitui a agenda atual após confirmação. Para preservar o histórico, exporte a cópia antes.</p>':''}</aside></form>`
 }
 function preview(){
  const f=new FormData($('#create')),h=sum(Array.from({length:7},(_,i)=>Number(f.get('h'+i)))),d=diff(f.get('end'),f.get('start'))
@@ -160,7 +210,7 @@ function pop(title,content){
 }
 function log(id){
  const b=blocks.find(x=>x.id===id),v=p.records[id]||{n:0,o:0,a:0,u:0,t:b.m,done:true}
- pop(esc(b.sub.name),`<form id="entry" data-id="${id}"><p>${day(b.date)} · ${tm(b.m)} previstos</p>
+ pop(esc(b.sub.name),`<form id="entry" autocomplete="off" data-id="${id}"><p>${day(b.date)} · ${tm(b.m)} previstos</p>
  ${field('topic','Assunto ou faixa estudada',v.topic,'required maxlength="120" placeholder="Ex. Estoques, questões 1 a 15"')}
  <div class="cols">${num('n','Questões percorridas',v.n)}${num('o','Fora da nota',v.o)}${num('a','Acertos válidos',v.a)}${num('u','Acertos com dúvida',v.u)}</div>
  <p class="muted">Desconte repetidas e anuladas. Dúvidas são parte dos acertos. Ao editar, informe o total acumulado no bloco.</p>
@@ -172,15 +222,21 @@ function log(id){
 }
 function draw(){
  const nav={now:'Hoje',agenda:'Agenda',review:'Revisões',report:'Desempenho',materials:'Materiais',setup:'Novo ciclo'}
+ if(demoMode)delete nav.materials
+ $('#tools').innerHTML=demoMode?tag('Demonstração'):'<a href="?demo=1" target="_blank" rel="noopener noreferrer">Demonstração</a>'+btn('backup','Backup')
  $('#nav').innerHTML=p?map(Object.entries(nav),([k,t])=>btn('view:'+k,t,view===k?'active':'')):''
  $('#main').innerHTML=({now,agenda,report,setup,review:reviews,materials})[view]()
  if(view==='setup')preview()
  status()
 }
-function change(x){
- if(!p){loadPlan(x);save();draw();$('#modal').close();window.scrollTo(0,0);return}
+function change(x,removed=0){
+ if(!p&&!removed){loadPlan(x);save();draw();$('#modal').close();window.scrollTo(0,0);return}
  pending=x
- pop('Substituir o ciclo atual?',`<p>O aplicativo mantém um ciclo por vez. Exporte os registros atuais antes da troca para poder recuperá-los.</p><p class="note">Novo ciclo · ${esc(x.name)} · ${Object.keys(x.records).length} registros</p><div class="row">${btn('export','Exportar atual')}${btn('replace','Confirmar troca','main')}</div>`)
+ const notice=removed?'<p>Links incompatíveis removidos da cópia ('+removed+'). O arquivo original será mantido.</p>':''
+ const warning=demoMode?'Os registros desta demonstração serão descartados.':
+  recoveredLinks?'A confirmação substituirá o ciclo original salvo neste navegador pela cópia exibida abaixo.':
+  p?'Exporte os registros atuais antes da troca para poder recuperá-los.':'Confira o ciclo antes de importar.'
+ pop(p?'Substituir o ciclo atual?':'Importar cópia?',`${notice}<p>${warning}</p><p class="note">${esc(x.name)} · ${Object.keys(x.records).length} registros</p><div class="row">${demoMode||!p?'':btn('export','Exportar atual')}${btn('close','Cancelar')}${btn('replace',p?'Confirmar troca':'Importar cópia','main')}</div>`)
 }
 function backup(){
  pop('Backup pessoal','<p>Os dados ficam no perfil deste navegador. Mover o HTML, limpar os dados ou usar navegação privada pode apagar o histórico. O arquivo JSON contém seus registros em texto aberto.</p><div class="row">'+(p?btn('export','Exportar JSON','main'):'')+btn('import','Importar JSON')+'</div><p id="importMsg" class="red"></p>')
@@ -191,15 +247,17 @@ function download(){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(!b)return
  const [a,k]=b.dataset.a.split(':')
+ if(demoMode&&(['backup','export','import'].includes(a)||a==='view'&&k==='materials'))return
  switch(a){
  case 'view':view=k;if(k==='now')cursor=indexFor(today());break
  case 'add':if(all('.subject').length<24)$('#subjects').insertAdjacentHTML('beforeend',subject({name:'',url:'',w:1}));else msg('Limite de 24 disciplinas.');return
  case 'remove':if(all('.subject').length>1)b.closest('.subject').remove();else msg('Mantenha uma matéria.');return
  case 'backup':backup();return
- case 'close':$('#modal').close();return
+ case 'close':pending=null;$('#modal').close();return
+ case 'recover':if(recoveredLinks)change(p);return
  case 'export':download();return
  case 'import':$('#load').click();return
- case 'replace':if(!pending)return;loadPlan(pending);pending=null;save();$('#modal').close();break
+ case 'replace':if(!pending)return;loadPlan(pending);pending=null;save(true);$('#modal').close();break
  case 'go':view='now';cursor=+k;break
  case 'date':cursor=+k;break
  case 'prev':cursor=Math.max(0,cursor-1);break
@@ -214,8 +272,15 @@ document.addEventListener('input',e=>{if(e.target.closest('#create'))preview()})
 document.addEventListener('change',async e=>{
  const f=e.target
  if(f.id==='picker'){if(f.value){cursor=indexFor(f.value);draw()}}
- if(f.id==='load'&&f.files.length){
-  try{let file=f.files[0];if(file.size>35000000)throw Error();let j=JSON.parse(await file.text());if(j.app!=='RotaFiscal09'||!safe(j.p))throw Error();change(j.p)}
+ if(!demoMode&&f.id==='load'&&f.files.length){
+  try{
+   const file=f.files[0]
+   if(file.size>35000000)throw Error()
+   const j=JSON.parse(await file.text())
+   const restored=j.app==='RotaFiscal09'&&restoreCandidate(j.p)
+   if(!restored)throw Error()
+   change(restored.copy,restored.removed)
+  }
   catch{if($('#importMsg'))$('#importMsg').textContent='Arquivo inválido. Selecione um backup deste planejador.'}f.value=''
  }
 })
@@ -223,8 +288,8 @@ document.addEventListener('submit',e=>{
  e.preventDefault();const f=e.target,d=new FormData(f),err=t=>f.querySelector('#err').textContent=t
  try{
  if(f.id==='create'){
-  const x={name:d.get('name').trim(),start:d.get('start'),end:d.get('end'),hours:Array.from({length:7},(_,i)=>+d.get('h'+i)),limit:+d.get('limit'),goal:+d.get('goal'),subs:d.getAll('nameS').map((n,i)=>({name:n.trim(),w:+d.getAll('weight')[i],url:d.getAll('url')[i].trim()})),records:{},review:{}}
-  if(!x.name||!safe(x))return err('Confira as datas, os links HTTPS e a meta de 1 a 100%. Escolha de 1 a 366 dias com pelo menos um dia de estudo.')
+  const x={name:d.get('name').trim(),start:d.get('start'),end:d.get('end'),hours:Array.from({length:7},(_,i)=>+d.get('h'+i)),limit:+d.get('limit'),goal:+d.get('goal'),subs:d.getAll('nameS').map((n,i)=>({name:n.trim(),w:+d.getAll('weight')[i],url:demoMode?'':d.getAll('url')[i].trim()})),records:{},review:{}}
+  if(!x.name||!safe(x))return err('Confira as datas, os links HTTPS sem credenciais e a meta de 1 a 100%. Escolha de 1 a 366 dias com pelo menos um dia de estudo.')
   if(new Set(x.subs.map(s=>s.name.toLowerCase())).size!==x.subs.length)return err('Diferencie as disciplinas com nomes distintos.')
   change(x);return
  }
@@ -237,11 +302,12 @@ document.addEventListener('submit',e=>{
   if(!withinDayLimit(daySlot,p.records,id,r.t))return err('Os registros do dia ultrapassam 24 horas.')
   if(p.records[id]&&p.records[id].topic!==r.topic){for(const k of [1,7,14])delete p.review[id+'/'+k]}p.records[id]=r;$('#modal').close()
  }else if(f.id==='materials'){
+  if(demoMode)return
   const urls=p.subs.map((s,i)=>d.get('l'+i).trim())
-  if(!urls.every(validUrl))return err('Use links HTTPS válidos ou deixe o campo vazio.')
+  if(!urls.every(validUrl))return err('Use links HTTPS sem credenciais ou deixe o campo vazio.')
   p.subs.forEach((s,i)=>s.url=urls[i])
  }
- save();draw();msg(ok&&!locked?'Registro salvo neste navegador.':'Exporte o backup antes de sair.')
+ save();draw();msg(demoMode||recoveredLinks?'Registro temporário atualizado.':ok&&!locked?'Registro salvo neste navegador.':'Exporte o backup antes de sair.')
  }catch{err('Confira os campos. Os links devem começar com https:// e conter um endereço válido.')}
 })
 draw()

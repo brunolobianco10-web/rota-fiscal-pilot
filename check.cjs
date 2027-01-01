@@ -87,4 +87,112 @@ data.end = '2028-03-06';
 assert.deepEqual(Array.from(api.due(blocks,data), x=>x.n), [1]);
 data.records[key].u = 17;
 assert(!api.safe(data));
-console.log('Passed', cases, 'schedule scenarios and', backups.length, 'backup checks plus scoring, review dates, exam cutoff and record validation.');
+
+// A shared browser profile may already have a cycle. A demo must ignore it.
+const profile = api.preset();
+profile.name = 'Synthetic saved cycle';
+profile.subs[0].url = 'https://example.org/book';
+const stored = JSON.stringify(profile);
+function openPlanner(query,initial=stored) {
+  const calls = {reads:0, writes:0};
+  let current=initial;
+  const handlers = {};
+  const elements = {};
+  const tab = vm.createContext({
+    location:{href:'file:///Rota_Fiscal.html'+query}, URL,window:{scrollTo(){}},
+    localStorage:{
+      getItem() { calls.reads++; return current; },
+      setItem(key,value) { calls.writes++; current=value; }
+    },
+    document:{
+      addEventListener(name,fn) { handlers[name]=fn; },
+      querySelector(id) { return elements[id] ||= {showModal(){},close(){}}; }
+    }
+  });
+  const source = parts[1].replace(/\ndraw\(\)\s*$/,
+    '\n;({save,setup,safe,draw,loadPlan,active:()=>p})');
+  const planner = vm.runInContext(source,tab,{timeout:3000});
+  const click = a=>handlers.click({target:{closest:()=>({dataset:{a}})}});
+  return {planner,calls,handlers,elements,click,stored:()=>current};
+}
+const personal = openPlanner('');
+assert.equal(personal.planner.active().name,profile.name);
+personal.planner.save();
+assert.deepEqual(personal.calls,{reads:1,writes:1});
+const demo = openPlanner('?demo=1');
+assert.equal(demo.planner.active(),null);
+assert.doesNotMatch(demo.planner.setup(),/name="url"|data-a="backup"/);
+assert(!demo.planner.safe(profile));
+demo.planner.loadPlan(api.preset());
+demo.planner.draw();
+demo.planner.save();
+for (const action of ['backup','import','export','view:materials']) {
+  demo.handlers.click({target:{closest:()=>({dataset:{a:action}})}});
+}
+assert.equal(demo.elements['#modal'],undefined);
+let fileReads = 0;
+demo.handlers.change({target:{id:'load',files:[{size:1,text(){ fileReads++; return '{}'; }}]}});
+assert.equal(fileReads,0);
+assert.doesNotMatch(demo.elements['#nav'].innerHTML,/view:materials/);
+assert.doesNotMatch(demo.elements['#tools'].innerHTML,/data-a="backup"/);
+assert.match(demo.elements['#status'].textContent,/Demonstração/);
+assert.deepEqual(demo.calls,{reads:0,writes:0});
+
+const links = [
+  ['',true], ['https://example.org/book',true], ['http://example.org',false],
+  ['https://reader@example.org/book',false], ['https://example.org:bad/',false],
+  ['https://example.org/unescaped space',false]
+];
+for (const [url,expected] of links) {
+  const sample = api.preset();
+  sample.subs[0].url = url;
+  assert.equal(api.safe(sample),expected,'Check optional material link');
+}
+async function checkRecovery() {
+  const legacy=JSON.parse(JSON.stringify({...data,records:{[key]:corrected},review:checked}));
+  legacy.subs[0].url='https://reader@example.org/book';
+  legacy.subs[1].url='https://example.org/second';
+  const raw=JSON.stringify(legacy);
+  const recovered=openPlanner('',raw);
+  const clean=recovered.planner.active();
+  assert.equal(clean.subs[0].url,'');
+  assert.equal(clean.subs[1].url,legacy.subs[1].url);
+  assert.equal(clean.records[key].topic,corrected.topic);
+  assert.equal(clean.review[key+'/1'],true);
+  recovered.planner.save();
+  assert.match(recovered.elements['#warning'].innerHTML,/Exportar cópia/);
+  recovered.click('recover');
+  recovered.click('close');
+  assert.equal(recovered.stored(),raw);
+  assert.equal(recovered.calls.writes,0);
+  recovered.click('recover');
+  recovered.click('replace');
+  assert.equal(recovered.calls.writes,1);
+  assert.equal(recovered.stored(),JSON.stringify(clean));
+  assert(!recovered.stored().includes('reader@'));
+  const backup = async (tab,x)=>tab.handlers.change({target:{id:'load',files:[
+    {size:1000,text:async()=>JSON.stringify({app:'RotaFiscal09',p:x})}
+  ]}});
+  for (const initial of [null,stored]) {
+    const tab=openPlanner('',initial);
+    await backup(tab,legacy);
+    assert.match(tab.elements['#modal'].innerHTML,/Links incompatíveis/);
+    tab.click('close');
+    assert.equal(tab.stored(),initial);
+    await backup(tab,legacy);
+    tab.click('replace');
+    assert.equal(tab.stored(),JSON.stringify(clean));
+  }
+  const blocked=openPlanner('',stored);
+  await backup(blocked,{...legacy,records:{}});
+  assert.match(blocked.elements['#importMsg'].textContent,/inválido/);
+  assert.equal(blocked.stored(),stored);
+  const isolated=openPlanner('?demo=1',raw);
+  await backup(isolated,legacy);
+  isolated.click('recover');
+  assert.equal(isolated.planner.active(),null);
+  assert.deepEqual(isolated.calls,{reads:0,writes:0});
+}
+checkRecovery().then(()=>console.log('Passed',cases,'schedule scenarios,',backups.length,
+  'backup checks and',links.length,'link checks plus legacy recovery, demo isolation, scoring, review dates, exam cutoff and record validation.'
+)).catch(error=>{console.error(error);process.exitCode=1;});
