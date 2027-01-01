@@ -22,6 +22,12 @@ dialog{padding:22px;border:none;border-radius:19px;width:min(94vw,630px);max-hei
 [hidden]{display:none!important}input[type=date]{min-height:41px}
 @media(max-width:960px){.nav{padding:13px 0}.grid{grid-template-columns:1fr}.nav nav{width:100%;order:3;justify-content:space-between;gap:3px}.welcome svg{opacity:.55}}
 @media(max-width:630px){.wrap{width:calc(100% - 24px)}.welcome{padding:21px}.welcome h1{max-width:100%}.welcome svg{opacity:.23}.panel,dialog{padding:16px}.nav nav{display:grid;grid-template-columns:repeat(3,1fr)}nav button{font-size:.86rem;padding:8px 5px}.cols,.three{grid-template-columns:1fr;gap:0}.week{grid-template-columns:repeat(4,1fr)}.subject{grid-template-columns:1fr 87px}.subject label:nth-child(3){grid-column:1}.task h3{font-size:1.05rem}main{padding-top:16px}.brand span{display:none}.row,.split{gap:8px}.numbers{grid-template-columns:1fr 1fr}.tools{gap:5px}.tools button{padding:8px}.num{font-size:1.4rem}}
+.fit-grid{display:grid;grid-template-columns:minmax(0,1.88fr) minmax(302px,1fr);gap:18px;margin-top:20px;align-items:start}
+.fit-grid>*{min-width:0}.fit-grid aside{grid-area:1/2/3/3}.fit-grid .wait{background:#fff1d9;color:#855214}
+.fit-grid .numbers div:first-child{background:#e4f4ed;color:#006653}.fit-grid .bars{height:8px}
+.task .note{margin:12px 0}.task .note .line{margin-top:7px;padding-top:7px}
+@media(max-width:960px){.fit-grid{grid-template-columns:minmax(0,1fr)}.fit-grid aside{grid-area:auto}}
+@media(max-width:630px){.nav nav{grid-template-columns:repeat(3,minmax(0,1fr))}.fit-grid .numbers{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.fit-grid .numbers div{padding:10px 6px}.fit-grid .numbers small{font-size:.76rem}.fit-grid .numbers .num{font-size:1.5rem}}
 </style></head>
 <body><header><div class="wrap nav"><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#006653"/><path d="M9 27L18 9H32L23 27H9Z" fill="#c6f891"/><path d="M12 31L25 14H16" fill="none" stroke="#006653" stroke-width="3.5"/></svg>Rota Fiscal<span>PILOTO</span></div><nav id="nav"></nav><div class="row" id="tools"></div></div></header>
 <p class="alert wrap top" id="warning" hidden></p><main class="wrap" id="main"></main>
@@ -72,8 +78,8 @@ function withinDayLimit(day,records,editId,editMinutes){
  return sum(day.blocks,b=>b.id===editId?editMinutes:(records[b.id]?.t??0))<=DAY_MINUTES
 }
 function safe(x){
- const stamp=s=>/^20\d\d-\d\d-\d\d$/.test(s)&&iso(base(s))===s
- if(!x||!txt(x.name,60)||!stamp(x.start)||!stamp(x.end)||diff(x.end,x.start)<1||diff(x.end,x.start)>366||![45,60,90].includes(x.limit)||!int(x.goal,100)||!x.goal||!Array.isArray(x.hours)||x.hours.length!==7||!x.hours.every(n=>int(n*2,24))||!Array.isArray(x.subs)||!x.subs.length||x.subs.length>24||!x.subs.every(s=>txt(s.name,60)&&s.name.trim()&&[1,2,3].includes(s.w)&&txt(s.url,500)&&validUrl(s.url))||!x.records||!x.review)return false
+ const stamp=s=>typeof s==='string'&&/^20\d\d-\d\d-\d\d$/.test(s)&&Number.isFinite(+base(s))&&iso(base(s))===s
+ if(!x||!txt(x.name,60)||!stamp(x.start)||!stamp(x.end)||diff(x.end,x.start)<1||diff(x.end,x.start)>366||![45,60,90].includes(x.limit)||!int(x.goal,100)||!x.goal||!Array.isArray(x.hours)||x.hours.length!==7||!x.hours.every(n=>int(n*2,24))||!Array.isArray(x.subs)||!x.subs.length||x.subs.length>24||!x.subs.every(s=>s&&txt(s.name,60)&&s.name.trim()&&[1,2,3].includes(s.w)&&txt(s.url,500)&&validUrl(s.url))||!x.records||!x.review)return false
  const days=plan(x),keys=new Set(days.flatMap(d=>d.blocks.map(b=>b.id)))
  if(!keys.size||Array.isArray(x.records)||Array.isArray(x.review)||typeof x.records!=='object'||typeof x.review!=='object')return false
  if(!Object.entries(x.records).every(([k,r])=>keys.has(k)&&!recordError(r)))return false
@@ -82,11 +88,171 @@ function safe(x){
   // Correcting a score can remove a due date without erasing a completed review.
   const match=/^([^/]+)\/(1|7|14)$/.exec(k)
   return match&&Object.hasOwn(x.records,match[1])&&typeof v==='boolean'
- })
+ })&&validFit(x,days)
 }
 const stats=(arr,p)=>{let n=0,o=0,a=0,u=0,t=0,done=0;for(let b of arr){let v=p.records[b.id];if(v){n+=v.n;o+=v.o;a+=v.a;u+=v.u;t+=v.t;done+=+v.done}}return{n,o,v:n-o,a,u,t,done}}
 const due=(allB,p)=>allB.flatMap(b=>{let v=p.records[b.id];if(!v||!(v.fav||v.u||v.n-v.o>v.a))return [];return [1,7,14].map(n=>({n,b,v,id:b.id+'/'+n,date:add(b.date,n)})).filter(z=>z.date<p.end)}).sort((a,b)=>a.date.localeCompare(b.date))
 const recommended=(arr,p)=>p.subs.map((s,k)=>({...s,...stats(arr.filter(b=>b.k===k),p)})).map(x=>({...x,gap:x.v<10?0:x.w*Math.max(0,p.goal/100-(x.a-x.u)/x.v)})).filter(x=>x.gap>0).sort((a,b)=>b.gap-a.gap)
+// Each available slot fits one review. Use the earliest deadline among reviews
+// already due for this subject. Swapping a later deadline into a later slot
+// cannot reduce the number that fit. Never combine spare minutes across blocks.
+function scheduleReviews(p,calendar,asOf,minutes=15,blocked=[]){
+ const validDay=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&
+   Number.isFinite(+base(s))&&iso(base(s))===s
+ if(!validDay(asOf)||!Number.isSafeInteger(minutes)||minutes<=0||
+    !Array.isArray(blocked)||!blocked.every(validDay))throw new RangeError('Invalid review settings')
+ const unavailable=new Set(blocked)
+ const allBlocks=calendar.flatMap(day=>day.blocks) // plan() supplies chronological blocks.
+ const jobs=due(allBlocks,p).filter(r=>!p.review[r.id]).map(review=>{
+  const {b,n,v}=review
+  return {review,deadline:reviewDeadline(p.end,b,n),errors:v.n-v.o-v.a+v.u}
+ })
+
+ // Binary min-heaps avoid re-sorting the pending queue on each study day.
+ const first=(a,b)=>a.deadline!==b.deadline?a.deadline<b.deadline:
+   a.errors!==b.errors?a.errors>b.errors:a.review.id<b.review.id
+ function push(heap,job){
+  let i=heap.length
+  while(i>0){
+   const parent=Math.floor((i-1)/2)
+   if(!first(job,heap[parent]))break
+   heap[i]=heap[parent]
+   i=parent
+  }
+  heap[i]=job
+ }
+ function pop(heap){
+  const job=heap[0],tail=heap.pop()
+  if(heap.length){
+   let i=0
+   while(2*i+1<heap.length){
+    let child=2*i+1
+    if(child+1<heap.length&&first(heap[child+1],heap[child]))child++
+    if(!first(heap[child],tail))break
+    heap[i]=heap[child]
+    i=child
+   }
+   heap[i]=tail
+  }
+  return job
+ }
+
+ const queues=p.subs.map(()=>[]),assigned=[],chosen=new Set()
+ let capacity=0,next=0
+ for(const block of allBlocks){
+  if(block.date<asOf||block.date>=p.end||unavailable.has(block.date)||
+     Object.hasOwn(p.records,block.id))continue
+  let slots=Math.floor(block.tec/minutes)
+  capacity+=slots
+  // due() orders releases by date. Each pending review enters a heap at most once.
+  while(next<jobs.length&&jobs[next].review.date<=block.date){
+   const job=jobs[next++]
+   if(job.deadline>=block.date)push(queues[job.review.b.k],job)
+  }
+  const queue=queues[block.k]
+  while(slots>0&&queue.length){
+   const {review,deadline}=pop(queue)
+   if(deadline<block.date)continue
+   assigned.push({review,block,deadline})
+   chosen.add(review.id)
+   slots--
+  }
+ }
+ const unplaced=jobs.filter(job=>!chosen.has(job.review.id)).map(({review,deadline})=>({
+  review,deadline,reason:deadline<asOf?'expired':'capacity'
+ }))
+ return {assigned,unplaced,capacity}
+}
+
+const durations=[10,15,20,30]
+const settings=x=>x.fit??{minutes:15,blocked:[]}
+function reviewDeadline(end,b,n){
+ const last=add(end,-1)
+ if(n===14)return last
+ const limit=add(b.date,n===1?6:13)
+ return limit<last?limit:last
+}
+
+// The original 0.9 backups have neither settings nor a ledger of consumed time.
+function validFit(x,days){
+ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+ if(x.fit!==undefined){
+  if(!object(x.fit))return false
+  const {minutes,blocked}=x.fit,validDates=new Set(days.map(d=>d.date))
+  if(!durations.includes(minutes)||!Array.isArray(blocked)||blocked.length>days.length||
+     new Set(blocked).size!==blocked.length||!blocked.every(date=>validDates.has(date)))return false
+ }
+ if(x.used===undefined)return true
+ if(!object(x.used))return false
+ const index=new Map(days.flatMap(d=>d.blocks.map(b=>[b.id,b]))),spent=new Map()
+ for(const [key,item] of Object.entries(x.used)){
+  if(!object(item)||!Object.hasOwn(x.review,key)||!x.review[key]||!durations.includes(item.minutes))return false
+  const [source,offset]=key.split('/'),b=index.get(source),target=index.get(item.block)
+  if(!b||!target||target.k!==b.k||target.date<add(b.date,+offset)||
+     target.date>reviewDeadline(x.end,b,+offset))return false
+  const total=(spent.get(target.id)||0)+item.minutes
+  if(total>target.tec)return false
+  spent.set(target.id,total)
+ }
+ return true
+}
+
+function allocation(x,days,asOf,options=settings(x)){
+ const spent=new Map(),byBlock=new Map()
+ for(const {block,minutes} of Object.values(x.used||{}))spent.set(block,(spent.get(block)||0)+minutes)
+ const available=spent.size?days.map(d=>({...d,blocks:d.blocks.map(b=>
+  spent.has(b.id)?{...b,tec:b.tec-spent.get(b.id)}:b)})):days
+ const result=scheduleReviews(x,available,asOf,options.minutes,options.blocked)
+ for(const {review,block} of result.assigned){
+  if(!byBlock.has(block.id))byBlock.set(block.id,[])
+  byBlock.get(block.id).push(review)
+ }
+ return {...result,spent,byBlock,minutes:options.minutes}
+}
+
+function toggleReview(id){
+ if(!p.review[id]){
+  // Only a suggestion scheduled for today consumes today's question time.
+  const date=today(),fit=allocation(p,calendar,date)
+  const match=fit.assigned.find(a=>a.review.id===id&&a.block.date===date)
+  if(match){
+   p.used??={}
+   p.used[id]={block:match.block.id,minutes:fit.minutes}
+  }
+ }else if(p.used)delete p.used[id]
+ p.review[id]=!p.review[id]
+}
+
+function exampleCycle(){
+ const date=today(),x=preset()
+ Object.assign(x,{name:'Semana apertada',start:add(date,-8),end:add(date,15),hours:Array(7).fill(.5),
+  subs:x.subs.slice(0,2),fit:{minutes:15,blocked:[]}})
+ const topics=['Crédito tributário','Custos fixos','Imunidades','Estoques','ICMS','Depreciação','Lançamento','Balanço patrimonial']
+ plan(x).slice(0,8).forEach(({blocks:[b]},i)=>{
+  x.records[b.id]={topic:topics[i],n:20,o:1,a:14,u:i%3,t:30,done:true,fav:false,note:'Exemplo fictício para praticar revisões.'}
+ })
+ return x
+}
+
+let samplePlan=null,fitDraft=null,fitPage=0,showWaiting=false
+function resetFit(){fitDraft=null;fitPage=0;showWaiting=false}
+function previewFit(next){
+ fitDraft=next
+ fitPage=0
+ draw()
+}
+function changeBlocked(date,remove){
+ const options=fitDraft||settings(p)
+ if(!calendar.some(d=>d.date===date)||(!remove&&date<today())){
+  $('#fit-error').textContent='Escolha uma data entre hoje e a véspera da prova, dentro do ciclo.'
+  return
+ }
+ const blocked=new Set(options.blocked)
+ if(remove)blocked.delete(date)
+ else blocked.add(date)
+ previewFit({...options,blocked:[...blocked].sort()})
+}
+
 // Only recovery can discard an incompatible link. New entries still need a valid URL.
 function restoreCandidate(x){
  if(demoMode||!Array.isArray(x?.subs)||x.subs.length>24)return null
@@ -99,7 +265,7 @@ function restoreCandidate(x){
  const copy={...x,subs}
  return safe(copy)?{copy,removed}:null
 }
-let p=null,calendar=[],blocks=[],cursor=0,view='setup',ok=true,locked=false,pending=null,filter='open',recoveredLinks=0
+let p=null,calendar=[],blocks=[],cursor=0,view='setup',ok=true,locked=false,pending=null,filter='open',reviewPage=0,recoveredLinks=0
 if(!demoMode)try{
  const raw=localStorage.getItem(storeKey)
  if(raw){
@@ -109,7 +275,7 @@ if(!demoMode)try{
  }
 }catch{ok=false;locked=true}
 function indexFor(s){return Math.max(0,Math.min(calendar.length-1,diff(s,p.start)))}
-function loadPlan(x){p=x;calendar=plan(p);blocks=calendar.flatMap(d=>d.blocks);cursor=indexFor(today());view='now'}
+function loadPlan(x){p=x;calendar=plan(p);blocks=calendar.flatMap(d=>d.blocks);cursor=indexFor(today());view=x===samplePlan?'fit':'now';samplePlan=null;filter='open';reviewPage=0;resetFit()}
 if(p)loadPlan(p)
 function status(){
  if(demoMode){
@@ -151,7 +317,7 @@ function setup(){
  `<form id="create" class="grid" autocomplete="off"><div class="stack">${section(`<h2>Rotina de estudo</h2>${field('name','Nome do ciclo',x.name,'required maxlength="60"')}<div class="cols">${field('start','Primeiro dia',x.start,'type="date" min="2000-01-01" max="2099-12-31" required')}${field('end','Data da prova',x.end,'type="date" min="2000-01-01" max="2099-12-31" required')}</div><h3>Horas disponíveis por dia</h3><div class="week">${map(['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'],(n,i)=>field('h'+i,n,x.hours[i],'type="number" min="0" max="12" step="0.5" required'))}</div><p class="muted">Use zero para folga e múltiplos de meia hora nos demais dias. O calendário termina na véspera da prova.</p><div class="cols"><label>Duração máxima do bloco<select name="limit">${map([45,60,90],i=>'<option value="'+i+'" '+(x.limit===i?'selected':'')+'>'+i+' min</option>')}</select></label>${num('goal','Meta de acerto seguro (%)',x.goal,100)}</div>`)}
  ${section(`<h2>Suas matérias</h2><p>Troque os exemplos pelos temas do seu edital. Prioridade 3 recebe, no longo prazo, cerca de três vezes os blocos de prioridade 1.</p><div id="subjects">${map(x.subs,subject)}</div><div class="row">${btn('add','+ Disciplina')}</div>`)}</div>
  <aside class="stack">${section(`<h2>Seu plano</h2><div id="preview"></div><p class="muted">Em cada bloco, leia antes de resolver e use a aula para investigar uma dúvida.</p><div class="bars"><i style="width:80%"></i><i style="width:10%"></i><i style="width:10%"></i></div><p>80% questões e correção<br>10% resumo · 10% aula</p><p class="muted">Tempos aproximados, arredondados ao minuto.</p>${alertMsg}<button class="main">${p?'Gerar novo ciclo':'Criar meu plano'}</button>`)}
- ${demoMode?section('<h3>Experimente sem salvar</h3><p>O ciclo pessoal fica separado. Links de materiais e backups estão desativados nesta aba.</p>'):section(`<h3>Seus dados ficam aqui</h3><p class="muted">Guarde backups ao encerrar o dia. Não inclua dados de terceiros, links privados ou credenciais.</p>${btn('backup','Importar um plano','linky')}`)}
+ ${demoMode?section('<h3>Experimente sem salvar</h3><p>O ciclo pessoal fica separado. Links de materiais e backups estão desativados nesta aba.</p>'+btn('sample','Simular semana apertada')):section(`<h3>Seus dados ficam aqui</h3><p class="muted">Guarde backups ao encerrar o dia. Não inclua dados de terceiros, links privados ou credenciais.</p>${btn('backup','Importar um plano','linky')}`)}
  ${p&&!demoMode?'<p class="alert">Um novo ciclo substitui a agenda atual após confirmação. Para preservar o histórico, exporte a cópia antes.</p>':''}</aside></form>`
 }
 function preview(){
@@ -160,30 +326,86 @@ function preview(){
 }
 
 const numbers=arr=>'<div class="numbers">'+map(arr,([t,v])=>'<div><small>'+t+'</small><b class="num">'+v+'</b></div>')+'</div>'
-function row(b){
+const shortDate=s=>s.slice(8)+'/'+s.slice(5,7)+'/'+s.slice(0,4)
+function reviewRow(b,fit){
+ const used=fit.spent.get(b.id)||0,items=fit.byBlock.get(b.id)||[]
+ if(!used&&!items.length)return ''
+ return `<div class="note"><b>Dentro dos ${b.tec} min de questões</b>
+${used?used+' min de revisões concluídas. ':''}${items.length?items.length*fit.minutes+' min reservados.':''}${map(items,r=>`<div class="split line"><span>D+${r.n} · ${esc(r.v.topic)}</span>${b.date===today()?btn('check:'+r.id,'Marcar revisado'):''}</div>`)}</div>`
+}
+function agendaMinutes(b,fit){
+ const count=fit.byBlock.get(b.id)?.length||0,spent=fit.spent.get(b.id)||0
+ return count||spent?' (inclui '+(count*fit.minutes+spent)+' min de revisão)':''
+}
+function fitItem({review:r,deadline,block,reason}){
+ const title=block?shortDate(block.date):reason==='expired'?'Janela encerrada':'Sem vaga compatível'
+ const open=block&&!fitDraft?btn('go:'+indexFor(block.date),'Abrir dia','linky'):''
+ return `<article class="line"><div class="split"><b>${esc(r.b.sub.name)} · D+${r.n}</b>
+ <span class="tag${block?'':' wait'}">${title}</span></div>
+ <p>${esc(r.v.topic)} · bloco de ${shortDate(r.b.date)}</p>
+ <div class="split"><small>Janela de ${shortDate(r.date)} a ${shortDate(deadline)}</small>${open}</div></article>`
+}
+function fitView(){
+ const date=today(),options=fitDraft||settings(p),fit=allocation(p,calendar,date,options)
+ const placed=fit.assigned.length,waiting=fit.unplaced.length,total=placed+waiting
+ const expired=fit.unplaced.filter(item=>item.reason==='expired').length
+ const current=fitDraft?allocation(p,calendar,date).assigned.length:placed
+ const items=showWaiting?fit.unplaced:fit.assigned,size=10,pages=Math.ceil(items.length/size)
+ fitPage=Math.max(0,Math.min(fitPage,pages-1))
+ const paused=new Set(options.blocked)
+ const first=calendar.find(d=>d.date>=date&&!paused.has(d.date)&&d.blocks.some(b=>!p.records[b.id]))
+ const summary=`<div id="fit-summary" data-assigned="${placed}" data-unplaced="${waiting}" aria-live="polite">
+ <div class="split"><h2>${placed} de ${total} revisões cabem</h2>${tag(fitDraft?'Simulação':'Plano atual')}</div>
+ ${meter(placed,total)}
+ ${numbers([['Encaixadas',placed],['Sem vaga',waiting-expired],['Vencidas',expired]])}
+ <p>${tm(placed*options.minutes)} reservados dentro do tempo de questões. As revisões que ficaram de fora continuam em Revisões.</p>
+ ${fitDraft?`<p class="alert">De ${current} para ${placed} encaixes. Aplique para manter a mudança. Sair desta tela descarta a prévia.</p>`:''}
+ </div>`
+ const controls=`<h2>Simular mudanças</h2>
+ <label>Tempo por revisão<select id="fit-minutes">${map(durations,n=>`<option value="${n}" ${options.minutes===n?'selected':''}>${n} minutos</option>`)}</select></label>
+ <p class="muted">Uma pausa impede novos encaixes nessa data e mantém os blocos de estudo.</p>
+ ${first?`<label>Pausar revisões em<input type="date" id="fit-date" min="${date>p.start?date:p.start}" max="${add(p.end,-1)}" value="${first.date}"></label>
+ ${btn('fit-block','Pausar nessa data')}<p class="red" role="alert" id="fit-error"></p>`:'<p>Não há outros blocos livres neste ciclo.</p>'}
+ ${map(options.blocked,s=>`<div class="split line"><b>${shortDate(s)}</b>${btn('fit-unblock:'+s,'Retirar pausa','linky')}</div>`)}
+ ${fitDraft?`<div class="row line">${btn('fit-apply','Aplicar','main')}${btn('fit-cancel','Cancelar')}</div>`:''}`
+ const list=`<div class="row">${btn('fit-list:placed','Encaixadas · '+placed,showWaiting?'':'main')}
+ ${btn('fit-list:waiting','Pendentes sem encaixe · '+waiting,showWaiting?'main':'')}</div>
+ ${map(items.slice(fitPage*size,(fitPage+1)*size),fitItem)||'<p class="note">'+(!total?'Registre erros, dúvidas ou favoritos antes da prova para gerar revisões.':showWaiting?'Todas as revisões cabem.':'Nenhuma revisão cabe nesta configuração.')+'</p>'}
+ ${pages>1?`<div class="split line">${fitPage?btn('fit-page:'+(fitPage-1),'Voltar'):''}<small>Página ${fitPage+1} de ${pages}</small>${fitPage+1<pages?btn('fit-page:'+(fitPage+1),'Avançar'):''}</div>`:''}`
+ const rules=`<h3>Como o plano escolhe</h3><p>O prazo mais próximo vem primeiro. Em empate, vale a maior soma de erros e dúvidas e depois a ordem do identificador.</p>
+ <details><summary>Prazos e limites</summary><p>D+1 vai até D+6, D+7 até D+13 e D+14 até a véspera da prova. Todas as janelas terminam antes da prova.</p><p>O cálculo usa blocos da mesma matéria, de hoje em diante, sem registro nem pausa. Sobras entre blocos não se somam. Tempo extra gasto em outro bloco não reduz a previsão.</p>
+ <p>Marcar uma revisão agendada para hoje preserva esses minutos no bloco. Conclusões fora da data sugerida são manuais, sem reserva. Reabrir libera a reserva.</p></details>`
+ return hero('REVISÕES · '+shortDate(date),'Replanejar revisões','Veja quais retornos cabem nos blocos que ainda estão livres até a prova.')+
+ `<div class="fit-grid"><div class="fit-summary">${section(summary)}</div><aside class="stack">${section(controls)+section(rules)}</aside><div class="fit-list">${section(list)}</div></div>`
+}
+
+function row(b,fit){
  const v=p.records[b.id],n=b.k%5
  return `<div class="task"><div class="split"><div class="title"><i class="flag" style="background:${['#00866d','#6c74db','#e29745','#2c8cb6','#be5782'][n]}"></i><h3>${esc(b.sub.name)}</h3></div>${tag(v?.done?'Concluído':tm(b.m))}</div>
  <p class="muted">${b.r} min de resumo · ${b.tec} min de questões · ${b.r} min de aula</p>
+ ${reviewRow(b,fit)}
  ${v?'<p>'+esc(v.topic)+' · '+v.a+' de '+(v.n-v.o)+' válidas · '+tm(v.t)+'</p>':''}
  <div class="row">${btn('log:'+b.id,v?'Editar registro':'Registrar bloco','main')}${link(b)}</div></div>`
 }
 function now(){
+ const fit=allocation(p,calendar,today())
  const d=calendar[cursor],s=stats(d.blocks,p),lost=due(blocks,p).filter(z=>z.date<=d.date&&!p.review[z.id]),left=diff(p.end,today()),total=stats(blocks,p)
  return hero('PLANO DIÁRIO',esc(p.name),(left>0?(left+' dia'+(left===1?'':'s')+' até a prova · '):left===0?'Dia da prova · ':'Ciclo encerrado · ')+day(p.end))+
  `<div class="grid"><div class="stack">${section(`<div class="split"><h2>${day(d.date,true)}</h2><div class="tools"><button data-a="prev" ${cursor?'':'disabled'} aria-label="Dia anterior">‹</button><input aria-label="Data do plano" id="picker" type="date" min="${p.start}" max="${add(p.end,-1)}" value="${d.date}"><button data-a="next" ${cursor<calendar.length-1?'':'disabled'} aria-label="Próximo dia">›</button></div></div>
- <p>${d.min?tm(d.min)+' planejados · '+s.done+' de '+d.blocks.length+' blocos concluídos':'Dia livre. Os retornos pendentes ficam disponíveis no próximo dia de estudo.'}</p>
+ <p>${d.min?tm(d.min)+' planejados · '+s.done+' de '+d.blocks.length+' blocos concluídos':'Dia livre. Consulte os próximos encaixes em Replanejar.'}</p>
  ${lost.length?'<div class="note">'+lost.length+' retornos pendentes até a data selecionada. '+btn('view:review','Ver revisões','linky')+'</div>':''}
- ${map(d.blocks,row)}`)}</div><div class="stack">
- ${section('<h2>Seu ciclo</h2>'+numbers([['Realizado',tm(total.t)],['Planejado',tm(sum(calendar,d=>d.min))]])+meter(total.t,sum(calendar,d=>d.min))+'<p>'+total.done+' de '+blocks.length+' blocos · '+calendar.length+' dias</p>'+btn('view:agenda','Abrir agenda','linky'))}
+ ${map(d.blocks,b=>row(b,fit))}`)}</div><div class="stack">
+ ${section('<h2>Seu ciclo</h2>'+numbers([['Realizado',tm(total.t)],['Planejado',tm(sum(calendar,d=>d.min))]])+meter(total.t,sum(calendar,d=>d.min))+'<p>'+total.done+' de '+blocks.length+' blocos · '+calendar.length+' dias</p>'+btn('view:agenda','Abrir agenda','linky')+btn('view:fit','Replanejar revisões','linky'))}
  ${section('<h2>Acerto seguro</h2><p class="num">'+pct(total.a-total.u,total.v)+'</p><p class="muted">Meta de '+p.goal+'% · '+total.v+' questões válidas</p>'+btn('view:report','Ver desempenho','linky'))}
  ${section('<h3>Como usar o bloco</h3><p class="muted">Leia sua ficha. Responda sem consulta, sinalize os chutes e corrija. Na aula, localize a explicação do ponto que ficou em aberto.</p>')}
  </div></div>`
 }
 function agenda(){
+ const fit=allocation(p,calendar,today())
  const start=Math.max(0,cursor-wd(calendar[cursor].date)),end=Math.min(calendar.length-1,cursor+6-wd(calendar[cursor].date)),a=calendar.slice(start,end+1),z=stats(a.flatMap(d=>d.blocks),p)
  return '<div class="flat">'+section(`<div class="split"><h2>Agenda da semana</h2><div class="tools"><button data-a="date:${start-1}" ${start?'':'disabled'}>Anterior</button><button data-a="date:${end+1}" ${end<calendar.length-1?'':'disabled'}>Seguinte</button></div></div>
  ${numbers([['Planejado',tm(sum(a,d=>d.min))],['Registrado',tm(z.t)],['Acerto seguro',pct(z.a-z.u,z.v)]])}
- ${map(a,d=>`<div class="split day"><div><b>${day(d.date)} · ${tm(d.min)}</b><p class="muted">${map(d.blocks,b=>esc(b.sub.name)+' · '+b.m+' min<br>')||'Folga'}</p></div>${btn('go:'+calendar.indexOf(d),'Abrir dia')}</div>`)}
+ ${map(a,d=>`<div class="split day"><div><b>${day(d.date)} · ${tm(d.min)}</b><p class="muted">${map(d.blocks,b=>esc(b.sub.name)+' · '+b.m+' min'+agendaMinutes(b,fit)+'<br>')||'Folga'}</p></div>${btn('go:'+calendar.indexOf(d),'Abrir dia')}</div>`)}
  <p class="muted">Prova em ${day(p.end,true)}. O período pode incluir semanas parciais.</p>`)+'</div>'
 }
 function report(){
@@ -193,9 +415,15 @@ function report(){
  section('<h2>Por matéria</h2>'+map(p.subs,(x,i)=>{const a=blocks.filter(b=>b.k===i),s=stats(a,p);return '<div class="line"><div class="split"><b>'+esc(x.name)+'</b>'+tag(pct(s.a,s.v))+'</div><p>'+s.a+' acertos em '+s.v+' válidas · '+s.u+' com dúvida · '+s.done+'/'+a.length+' blocos</p>'+meter(s.done,a.length)+'</div>'}))+'</div>'
 }
 function reviews(){
- let items=due(blocks,p),arr=items.filter(x=>filter==='all'||filter==='open'&&!p.review[x.id]||filter==='fav'&&x.v.fav||filter==='today'&&x.date<=today()&&!p.review[x.id])
- return '<div class="flat stack">'+section(`<h2>Revisões</h2><p>As datas contam a partir do bloco planejado. Erros, chutes e favoritos geram retornos em 1, 7 e 14 dias. Revise dentro do tempo de questões. Uma coincidência com folga fica pendente. Datas a partir da prova ficam fora do calendário.</p><div class="row">${map([['open','Pendentes'],['today','Até hoje'],['fav','Favoritos'],['all','Todos']],([k,t])=>btn('filter:'+k,t,k===filter?'main':''))}</div>`)+
- (map(arr,x=>section(`<div class="split"><h3>${esc(x.b.sub.name)}</h3>${tag(day(x.date)+' · D+'+x.n)}</div><p>${esc(x.v.topic)} · sessão de ${day(x.b.date)}</p>
+ const date=today(),items=due(blocks,p),arr=items.filter(x=>filter==='all'||filter==='open'&&!p.review[x.id]||filter==='fav'&&x.v.fav||filter==='today'&&x.date<=date&&!p.review[x.id])
+ const size=30,pages=Math.ceil(arr.length/size)
+ reviewPage=Math.max(0,Math.min(reviewPage,pages-1))
+ const page=arr.slice(reviewPage*size,(reviewPage+1)*size)
+ const links=pages>1?`<div class="split line">${reviewPage?btn('review-page:'+(reviewPage-1),'Anterior'):''}
+ <small>${arr.length} revisões · Página ${reviewPage+1} de ${pages}</small>
+ ${reviewPage+1<pages?btn('review-page:'+(reviewPage+1),'Seguinte'):''}</div>`:''
+ return '<div class="flat stack">'+section(`<h2>Revisões</h2><p>As datas contam a partir do bloco planejado. Erros, chutes e favoritos geram retornos em 1, 7 e 14 dias. Revise dentro do tempo de questões. O plano busca vagas até a véspera da prova. Marcar um retorno agendado para hoje ocupa o tempo previsto. As demais conclusões são manuais.</p>${btn('view:fit','Ver encaixes e pausas','linky')}<div class="row">${map([['open','Pendentes'],['today','Até hoje'],['fav','Favoritos'],['all','Todos']],([k,t])=>btn('filter:'+k,t,k===filter?'main':''))}</div>${links}`)+
+ (map(page,x=>section(`<div class="split"><h3>${esc(x.b.sub.name)}</h3>${tag(day(x.date)+' · D+'+x.n)}</div><p>${esc(x.v.topic)} · sessão de ${day(x.b.date)}</p>
  <p><b>${x.n===1?'Refaça sem consulta.':x.n===7?'Justifique a alternativa errada mais convincente.':'Mude um dado para inverter a resposta.'}</b></p>
  <details><summary>Ver anotação e resultado</summary><p class="note">${esc(x.v.note)||'Nenhuma anotação.'}</p><p>${x.v.n-x.v.o-x.v.a} erros · ${x.v.u} dúvidas</p></details>
  <div class="row">${btn('check:'+x.id,p.review[x.id]?'Reabrir revisão':'Marcar revisado','main')}${link(x.b)}${btn('log:'+x.b.id,'Ver registro','linky')}</div>`))||section('<p>Nenhuma revisão nesta seleção.</p>'))+'</div>'
@@ -221,11 +449,11 @@ function log(id){
  ${alertMsg}<button class="main">Salvar registro</button></form>`)
 }
 function draw(){
- const nav={now:'Hoje',agenda:'Agenda',review:'Revisões',report:'Desempenho',materials:'Materiais',setup:'Novo ciclo'}
+ const nav={now:'Hoje',agenda:'Agenda',fit:'Replanejar',review:'Revisões',report:'Desempenho',materials:'Materiais',setup:'Novo ciclo'}
  if(demoMode)delete nav.materials
  $('#tools').innerHTML=demoMode?tag('Demonstração'):'<a href="?demo=1" target="_blank" rel="noopener noreferrer">Demonstração</a>'+btn('backup','Backup')
  $('#nav').innerHTML=p?map(Object.entries(nav),([k,t])=>btn('view:'+k,t,view===k?'active':'')):''
- $('#main').innerHTML=({now,agenda,report,setup,review:reviews,materials})[view]()
+ $('#main').innerHTML=({now,agenda,fit:fitView,report,setup,review:reviews,materials})[view]()
  if(view==='setup')preview()
  status()
 }
@@ -249,11 +477,20 @@ document.addEventListener('click',e=>{
  const [a,k]=b.dataset.a.split(':')
  if(demoMode&&(['backup','export','import'].includes(a)||a==='view'&&k==='materials'))return
  switch(a){
- case 'view':view=k;if(k==='now')cursor=indexFor(today());break
+ case 'sample':if(demoMode){samplePlan=exampleCycle();change(samplePlan)}return
+ case 'fit-list':showWaiting=k==='waiting';fitPage=0;draw();return
+ case 'fit-page':fitPage=+k;draw();document.querySelector('.fit-list')?.scrollIntoView?.();return
+ case 'fit-block':changeBlocked($('#fit-date').value,false);return
+ case 'fit-unblock':changeBlocked(k,true);return
+ case 'fit-apply':
+  if(!fitDraft)return
+  p.fit=fitDraft;fitDraft=null;save();break
+ case 'fit-cancel':resetFit();break
+ case 'view':if(k!==view)resetFit();view=k;if(k==='now')cursor=indexFor(today());break
  case 'add':if(all('.subject').length<24)$('#subjects').insertAdjacentHTML('beforeend',subject({name:'',url:'',w:1}));else msg('Limite de 24 disciplinas.');return
  case 'remove':if(all('.subject').length>1)b.closest('.subject').remove();else msg('Mantenha uma matéria.');return
  case 'backup':backup();return
- case 'close':pending=null;$('#modal').close();return
+ case 'close':pending=null;samplePlan=null;$('#modal').close();return
  case 'recover':if(recoveredLinks)change(p);return
  case 'export':download();return
  case 'import':$('#load').click();return
@@ -263,14 +500,20 @@ document.addEventListener('click',e=>{
  case 'prev':cursor=Math.max(0,cursor-1);break
  case 'next':cursor=Math.min(calendar.length-1,cursor+1);break
  case 'log':log(k);return
- case 'check':p.review[k]=!p.review[k];save();draw();return
- case 'filter':filter=k;break
+ case 'check':toggleReview(k);save();draw();return
+ case 'filter':filter=k;reviewPage=0;break
+ case 'review-page':reviewPage=+k;break
  }
  draw();window.scrollTo(0,0)
 })
 document.addEventListener('input',e=>{if(e.target.closest('#create'))preview()})
 document.addEventListener('change',async e=>{
  const f=e.target
+ if(f.id==='fit-minutes'&&durations.includes(+f.value)){
+  previewFit({...(fitDraft||settings(p)),minutes:+f.value})
+  $('#fit-minutes').focus?.()
+  return
+ }
  if(f.id==='picker'){if(f.value){cursor=indexFor(f.value);draw()}}
  if(!demoMode&&f.id==='load'&&f.files.length){
   try{
@@ -300,7 +543,13 @@ document.addEventListener('submit',e=>{
   if(problem)return err(problem)
   const id=f.dataset.id,daySlot=calendar.find(x=>x.date===id.split('_')[0])
   if(!withinDayLimit(daySlot,p.records,id,r.t))return err('Os registros do dia ultrapassam 24 horas.')
-  if(p.records[id]&&p.records[id].topic!==r.topic){for(const k of [1,7,14])delete p.review[id+'/'+k]}p.records[id]=r;$('#modal').close()
+  if(p.records[id]&&p.records[id].topic!==r.topic){
+   for(const k of [1,7,14]){
+    delete p.review[id+'/'+k]
+    if(p.used)delete p.used[id+'/'+k]
+   }
+  }
+  p.records[id]=r;$('#modal').close()
  }else if(f.id==='materials'){
   if(demoMode)return
   const urls=p.subs.map((s,i)=>d.get('l'+i).trim())
