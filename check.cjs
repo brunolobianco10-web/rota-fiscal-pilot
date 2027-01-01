@@ -196,3 +196,253 @@ async function checkRecovery() {
 checkRecovery().then(()=>console.log('Passed',cases,'schedule scenarios,',backups.length,
   'backup checks and',links.length,'link checks plus legacy recovery, demo isolation, scoring, review dates, exam cutoff and record validation.'
 )).catch(error=>{console.error(error);process.exitCode=1;});
+
+// The production scheduler uses deadline queues. For small cases use a separate
+// exact oracle: match pending reviews to individual seats via augmenting paths.
+{
+  const schedule = vm.runInContext('scheduleReviews', context);
+  function maximumFit(jobs, seats) {
+    const occupant = new Map();
+    function place(job, visited) {
+      for (let i = 0; i < seats.length; i++) {
+        const block = seats[i];
+        if (visited.has(i) || block.k !== job.subject ||
+            block.date < job.release || block.date > job.end) continue;
+        visited.add(i);
+        if (!occupant.has(i) || place(occupant.get(i), visited)) {
+          occupant.set(i, job);
+          return true;
+        }
+      }
+      return false;
+    }
+    for (const job of jobs) place(job, new Set());
+    return occupant.size;
+  }
+
+  function verify(p, asOf, minutes = 15, blocked = [], exact = true) {
+    assert(api.safe(p));
+    const days = api.plan(p);
+    const allBlocks = days.flatMap(day => day.blocks);
+    const before = JSON.stringify([p, days, blocked]);
+    const result = schedule(p, days, asOf, minutes, blocked);
+    assert.equal(JSON.stringify([p, days, blocked]), before, 'Do not edit the cycle or exceptions');
+    assert.deepEqual(schedule(p, days, asOf, minutes, blocked), result, 'Stable assignment');
+    const jobs = new Map();
+    const last = api.add(p.end, -1);
+    for (const r of api.due(allBlocks, p)) {
+      if (p.review[r.id]) continue;
+      const next = r.n === 14 ? p.end : api.add(r.b.date, r.n === 1 ? 7 : 14);
+      const end = next >= p.end ? last : api.add(next, -1);
+      jobs.set(r.id, {subject:r.b.k, release:r.date, end});
+    }
+    const seats = [];
+    const left = new Map();
+    for (const b of allBlocks) {
+      if (b.date < asOf || blocked.includes(b.date) || p.records[b.id]) continue;
+      const count = Math.floor(b.tec / minutes);
+      left.set(b, count);
+      for (let i = 0; i < count; i++) seats.push(b);
+    }
+    assert.equal(result.capacity, seats.length);
+    if (exact) assert.equal(result.assigned.length, maximumFit(jobs.values(), seats),
+      'No feasible schedule can fit more reviews');
+    for (const {review, deadline, block} of result.assigned) {
+      const job = jobs.get(review.id);
+      assert(job && jobs.delete(review.id), 'Every review appears exactly once');
+      assert.equal(deadline, job.end);
+      assert.equal(block.k, job.subject);
+      assert(block.date >= job.release && block.date <= job.end);
+      assert(left.get(block) > 0, 'Use an existing, eligible block with space left');
+      left.set(block, left.get(block) - 1);
+    }
+    for (const {review, deadline, reason} of result.unplaced) {
+      const job = jobs.get(review.id);
+      assert(job && jobs.delete(review.id), 'No unknown or repeated pending review');
+      assert.equal(deadline, job.end);
+      assert.equal(reason, job.end < asOf ? 'expired' : 'capacity');
+    }
+    assert.equal(jobs.size, 0, 'Account for all pending reviews');
+    return result;
+  }
+
+  function cycle(length, subjects, limit, hours) {
+    const p = api.preset();
+    p.start = '2028-02-28';
+    p.end = api.add(p.start, length);
+    p.subs.length = subjects;
+    p.limit = limit;
+    p.hours = hours;
+    return p;
+  }
+  const sample = {topic:'Example',note:'',n:10,o:0,a:8,u:0,t:30,done:true,fav:false};
+
+  // The only free seat is on leap day. Break equal deadlines by errors plus
+  // uncertain answers, then by ID. Blocking that day must not mark anything done.
+  const tie = cycle(2, 1, 45, [2,.5,0,0,0,0,0]);
+  const original = api.plan(tie)[0].blocks;
+  original.forEach((b,i) => { tie.records[b.id] = {...sample,u:i ? 2 : 0}; });
+  const winner = original[1].id + '/1';
+  assert.equal(verify(tie,tie.start).assigned[0].review.id, winner);
+  assert.equal(verify(tie,tie.start,15,['2028-02-29']).unplaced.length, 3);
+  tie.review[winner] = true;
+  assert.equal(verify(tie,tie.start).assigned[0].review.id, original[2].id + '/1');
+  assert(verify(tie,tie.end).unplaced.every(x => x.reason === 'expired'));
+
+  // Only days 14, 20 and 21 are available. On day 14 favoring the larger
+  // error count would waste the only feasible slot for the second topic's D+1.
+  const urgency = cycle(22, 1, 45, [.5,0,0,0,0,0,.5]);
+  const older = urgency.start + '_0';
+  const newer = api.add(urgency.start,13) + '_0';
+  urgency.records[older] = {...sample,a:1};
+  urgency.records[newer] = {...sample,a:9};
+  urgency.review[older+'/1'] = urgency.review[older+'/7'] = true;
+  const urgent = verify(urgency, api.add(urgency.start,14));
+  assert.equal(urgent.assigned.length, 3);
+  assert.equal(urgent.assigned[0].review.id, newer+'/1');
+
+  // D+1 ends on day 6. On day 7 only the D+7 review may use the new slot.
+  const edge = cycle(15, 1, 60, [.5,0,0,0,0,0,0]);
+  edge.records[edge.start + '_0'] = sample;
+  const boundary = verify(edge, api.add(edge.start,7));
+  assert.deepEqual(Array.from(boundary.assigned, x => x.review.n), [7,14]);
+  assert.equal(boundary.unplaced[0].reason, 'expired');
+  edge.records[api.add(edge.start,7)+'_0'] = {...sample,t:0,done:false,a:10};
+  assert.deepEqual(Array.from(verify(edge,edge.start).assigned, x => x.review.n), [14]);
+  for (const args of [['2028-02-30'],[edge.start,0],[edge.start,1.5],[edge.start,15,['bad']]]) {
+    assert.throws(() => schedule(edge,api.plan(edge),...args), /Invalid review settings/);
+  }
+
+  let seed = 961;
+  const pick = n => (seed = seed * 16807 % 2147483647) % n;
+  const count = 512;
+  for (let i = 0; i < count; i++) {
+    const length = 2 + pick(26);
+    const hours = Array.from({length:7}, () => pick(7)/2);
+    hours[0] = 1;
+    const p = cycle(length, 1 + pick(4), [45,60,90][i%3], hours);
+    const blocked = [];
+    for (const d of api.plan(p)) {
+      if (!pick(5)) blocked.push(d.date);
+      for (const b of d.blocks) {
+        if (pick(5) > 1) continue;
+        p.records[b.id] = {...sample, a:2+pick(9),u:pick(3),done:!!pick(2),fav:!pick(7)};
+        if (!pick(5)) p.review[b.id+'/'+[1,7,14][pick(3)]] = true;
+      }
+    }
+    verify(p,api.add(p.start,pick(length)),[10,15,20][pick(3)],blocked);
+  }
+
+  // Maximal calendar shape. Check feasibility and accounting, not the cubic oracle.
+  const year = cycle(366, 6, 45, Array(7).fill(12));
+  const full = api.plan(year).flatMap(d => d.blocks);
+  assert.equal(full.length, 5856);
+  full.forEach((b,i) => { if (i % 2 === 0) year.records[b.id] = sample; });
+  const large = verify(year, year.start, 15, [], false);
+  assert(large.assigned.length > 0 && large.unplaced.length > 0);
+  console.log('Review checks passed:', count, 'seeded exact comparisons plus boundaries,',
+    full.length, 'blocks in 366 days,', large.assigned.length, 'assigned,',
+    large.unplaced.length, 'pending.');
+}
+
+// Exercise the actual event handlers and storage path, including old 0.9 backups.
+{
+  const {exampleCycle, allocation, today} = vm.runInContext('({exampleCycle,allocation,today})', context);
+  const cycle = exampleCycle();
+  const date = today();
+  const layout = x => allocation(x, api.plan(x), date);
+  const base = layout(cycle);
+  assert.equal(base.assigned.length, 15);
+  assert.equal(base.unplaced.length, 9);
+  assert.equal(base.unplaced.filter(item => item.reason === 'expired').length, 2);
+  const preview = openPlanner('?demo=1');
+  preview.click('sample');
+  const counts = (tab, n, wait) => assert(tab.elements['#main'].innerHTML.includes(
+    `data-assigned="${n}" data-unplaced="${wait}"`));
+  counts(preview, 15, 9);
+  assert.deepEqual(preview.calls, {reads:0,writes:0});
+  const old = structuredClone(cycle);
+  delete old.fit;
+  const raw = JSON.stringify(old);
+  const tab = openPlanner('', raw);
+  const change = minutes => tab.handlers.change({target:{id:'fit-minutes',value:String(minutes)}});
+  tab.click('sample');
+  assert.equal(tab.planner.active().name, old.name);
+  assert.equal(tab.elements['#modal'], undefined);
+  tab.click('view:fit');
+  counts(tab, 15, 9);
+  change(10);
+  counts(tab, 22, 2);
+  tab.click('fit-cancel');
+  counts(tab, 15, 9);
+  change(30);
+  counts(tab, 0, 24);
+  tab.click('view:agenda');
+  tab.click('view:fit');
+  counts(tab, 15, 9);
+  assert.equal(tab.stored(), raw);
+  tab.elements['#fit-date'] = {value:old.end};
+  tab.click('fit-block');
+  assert(tab.elements['#fit-error'].textContent);
+  tab.elements['#fit-date'].value = date;
+  tab.click('fit-block');
+  counts(tab, 14, 10);
+  assert.equal(tab.calls.writes, 0);
+  tab.click('fit-apply');
+  const restored = openPlanner('', tab.stored());
+  restored.click('view:fit');
+  counts(restored, 14, 10);
+  restored.click('fit-unblock:'+date);
+  restored.click('fit-apply');
+  counts(restored, 15, 9);
+  const {review,block} = base.assigned[0];
+  restored.click('view:now');
+  assert(restored.elements['#main'].innerHTML.includes(review.v.topic));
+  restored.click('check:'+review.id);
+  const done = JSON.parse(restored.stored());
+  assert.equal(api.safe(done), true);
+  assert.deepEqual(done.used[review.id], {block:block.id,minutes:15});
+  assert.equal(layout(done).assigned.length, 14, 'Do not reuse consumed minutes');
+  assert.equal(layout({...done,fit:{minutes:10,blocked:[]}}).byBlock.has(block.id), false);
+  const reopened = openPlanner('', restored.stored());
+  reopened.click('check:'+review.id);
+  assert.equal(layout(reopened.planner.active()).assigned.length, 15);
+  assert.deepEqual(JSON.parse(reopened.stored()).used, {});
+  const future = base.assigned[1].review.id;
+  reopened.click('check:'+future);
+  assert.deepEqual(JSON.parse(reopened.stored()).used, {}, 'Manual check does not spend future time');
+  const invalid = [
+    {fit:null}, {fit:{minutes:0,blocked:[]}}, {fit:{minutes:10,blocked:[date,date]}},
+    {fit:{minutes:10,blocked:[cycle.end]}}, {used:null}, {used:[]},
+    {used:{[review.id]:{minutes:30,block:block.id}}}, {used:{[review.id]:{minutes:10,block:review.b.id}}},
+    {used:{[review.id]:{minutes:10,block:base.assigned[1].block.id}}},
+    {review:{[review.id]:false}}, {start:'2028-99-99'}, {subs:[null]}
+  ];
+  for (const patch of invalid) assert.equal(api.safe({...done,...patch}), false);
+  const strange = structuredClone(old);
+  strange.records[review.b.id].topic = '<em>example</em>';
+  const escaped = openPlanner('',JSON.stringify(strange));
+  escaped.click('view:fit');
+  assert.match(escaped.elements['#main'].innerHTML,/&lt;em&gt;example/);
+  console.log('Review UI passed: demo, legacy settings, preview, cancel, pauses, reload, completion, undo, escaping and',
+    invalid.length, 'invalid backups.');
+}
+
+// A large personal cycle should not render thousands of review cards at once.
+{
+  const cycle = api.preset();
+  cycle.start = '2028-01-01';
+  cycle.end = '2028-02-01';
+  cycle.hours.fill(1);
+  const record = {topic:'Reading',note:'',n:5,a:4,o:0,u:0,t:40,done:true,fav:false};
+  for (const d of api.plan(cycle).slice(0,12)) cycle.records[d.blocks[0].id] = record;
+  const tab = openPlanner('',JSON.stringify(cycle));
+  const cards = () => (tab.elements['#main'].innerHTML.match(/data-a="check:/g) || []).length;
+  tab.click('view:review');
+  assert.equal(cards(),30);
+  tab.click('review-page:1');
+  assert.equal(cards(),6);
+  tab.click('filter:open');
+  assert.equal(cards(),30);
+  assert.equal(tab.calls.writes,0);
+}
